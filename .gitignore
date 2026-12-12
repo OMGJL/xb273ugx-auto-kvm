@@ -1,0 +1,7 @@
+# Full flash dumps and anything built from them contain your own HDCP keys and serial number. Never commit them.
+tools/*.bin
+patch/*.bin
+*_pass1.bin
+*_pass2.bin
+verify_fail_*.bin
+__pycache__/

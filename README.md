@@ -2,11 +2,11 @@
 
 # xb273ugx-auto-kvm: make the USB hub follow the input on the Acer Predator XB273U GX
 
-The Acer Predator XB273U GX has a built-in USB hub. You can plug your keyboard and mouse into the monitor, and the hub
-can send them either to the computer on the USB-B cable or to the computer on the USB-C cable. The problem is that the
-monitor never does this by itself. When you switch the picture from DisplayPort to USB-C (DP Alt mode), you also have to
-open the on-screen menu and change "USB Port Select" by hand, every single time. Acer's "Modes" do not save the input
-or the USB choice either, so there is no built-in way around it.
+The Acer Predator XB273U GX has a built-in USB hub. In the on-screen menu (OSD) you can choose by hand whether the hub
+connects to the computer on the USB-B cable or to the computer on the USB-C cable. But the monitor never switches it by
+itself. Every time you switch the picture from DisplayPort to USB-C (DP Alt mode), you have to open the on-screen menu
+and change "USB Port Select" by hand, every single time. Acer's "Modes" do not save the input or the USB choice either.
+The hardware for a KVM is right there, but the firmware simply does not use it, which is a real pity.
 
 This project patches the monitor's own firmware so that **every input remembers its own USB Port Select setting**:
 
@@ -24,16 +24,18 @@ open the monitor and you do not need any extra hardware.
 
 ---
 
-## Disclaimer: please read this first
+## Disclaimer
 
-- **This has been tested on exactly one monitor: mine.** Its details are in the next section. I do not know whether
-  Acer made several hardware or firmware revisions of the XB273U GX. Another revision may have different firmware, and
-  writing this patch into different firmware could break the monitor. The scripts check the firmware very carefully
-  and refuse to write anything if it is not byte-for-byte the firmware described here, but I cannot promise anything.
-- Flashing firmware always carries a risk. If the power goes out or the cable is pulled while the flash is being
-  written, the monitor may not start any more. Then the only way back is to open the monitor and rewrite the flash chip
-  with an SPI programmer (for example a CH341A with a SOIC-8 clip).
-- This voids your warranty. You do it at your own risk. Nobody here is responsible for a broken monitor.
+- Almost all of the text in this README was written by Claude Opus 5.5 (Medium). I only made a few small edits.
+- **This patch has only been tested on my own monitor, and only that one.**
+  I do not know whether Acer made several hardware or firmware revisions of the XB273U GX. Another revision may use
+  different firmware. The scripts check the firmware very carefully and refuse to write anything if it is not
+  byte-for-byte the firmware described here. But flashing firmware can still brick the monitor. You do it at your own
+  risk, and I am not responsible for what happens.
+- Flashing firmware always carries a risk. If the power goes out or the display cable disconnects while the flash is
+  being written, the monitor may be bricked, so be very, very careful.
+  Then the only way back is to open the monitor and rewrite the flash chip with an SPI programmer (for example a CH341A
+  with a SOIC-8 clip). So at the very least, make sure you dump and back up your own firmware first.
 - This project is not affiliated with Acer or Realtek.
 
 ---
@@ -349,7 +351,7 @@ case). Its registers:
 | Register | Meaning |
 |---|---|
 | `0x6F` | Control. Write `0x80` to enter programming mode (the 8051 stops). Write `0x84` to start a CRC, `0xA0` to start a page program. Bit `0x40` = busy, bit `0x02` = CRC done. |
-| `0x60` | Command setup: `(type << 5) | (number_of_written_bytes << 3) | (number_of_read_bytes << 1)`; set bit 0 to start, it clears when done. Type 2 = command that reads, type 3 = command that writes (the chip sends WREN first by itself). |
+| `0x60` | Command setup: `(type << 5) \| (number_of_written_bytes << 3) \| (number_of_read_bytes << 1)`; set bit 0 to start, it clears when done. Type 2 = command that reads, type 3 = command that writes (the chip sends WREN first by itself). |
 | `0x61` | SPI opcode |
 | `0x64`, `0x65`, `0x66` | Address bytes (high, middle, low), or data bytes for a command |
 | `0x67`, `0x68`, `0x69` | Result bytes of a command |

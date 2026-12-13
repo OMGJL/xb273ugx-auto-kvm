@@ -41,9 +41,21 @@ $KnownCode = @{
     '9A4A89ED76016F6E7A78798BE9B8C455CF78C89F8841CCCCF5F4DE4FF024CC91' = 'stock 0.08 + auto-KVM patch'
     'AC972D42D6B9FEC8D21DA2E6C6EE4D31266BC9E443427243B7CC2F8CD7D7B7EF' = 'stock 0.08 + "Informat10n" test string'
     '245666F139A7E64C2C1F087C0A1AF38938BC668631ABE08571AC469C462F4CF4' = 'stock 0.08 + "Informat10n" + auto-KVM patch'
+    'E36EFF1B840C3F8E0A4B6F433F43918E3ED2CC655A3D82ED167C328D29BFE0F8' = 'stock 0.08 + auto-KVM patch + hotkey DP<->DP ALT'
+    '09C1CBA6FADC1052DCB9FEF8D75D421A2E58019418C7B7D121E0EECADC2688BA' = 'stock 0.08 + "Informat10n" + auto-KVM patch + hotkey DP<->DP ALT'
+    '93A080F4AC2FC5A9F0FD8428D99D68B914B384ECC20F29D5812033B956189CE3' = 'stock 0.08 + auto-KVM patch + hotkey v2 DP<->DP ALT'
+    '938D7362D507E1BB8B58CB669C3F9E80A98C1F8E6D1CC446782027BE49E354CF' = 'stock 0.08 + "Informat10n" + auto-KVM patch + hotkey v2 DP<->DP ALT'
+    'CD89A034A4E5076E17B4237E63194444F55B98C17B2DC0239F3FE23DC7C6F37E' = 'stock 0.08 + auto-KVM patch + hotkey v3 DP<->DP ALT'
+    '443940E7C1B6E058A921FC665E4E4833E0C87AB9814BF3F3F832999204A3BFD4' = 'stock 0.08 + "Informat10n" + auto-KVM patch + hotkey v3 DP<->DP ALT'
 }
 $KnownCrc = @{ 0x7E = 'stock firmware 0.08 (2021-08-06)'; 0x95 = 'stock 0.08 + auto-KVM patch'
-               0x89 = 'stock 0.08 + "Informat10n" test string'; 0x62 = 'stock 0.08 + "Informat10n" + auto-KVM patch' }
+               0x89 = 'stock 0.08 + "Informat10n" test string'; 0x62 = 'stock 0.08 + "Informat10n" + auto-KVM patch'
+               0x0A = 'stock 0.08 + auto-KVM patch + hotkey DP<->DP ALT'
+               0xFD = 'stock 0.08 + "Informat10n" + auto-KVM patch + hotkey DP<->DP ALT'
+               0x4B = 'stock 0.08 + auto-KVM patch + hotkey v2 DP<->DP ALT'
+               0xBC = 'stock 0.08 + "Informat10n" + auto-KVM patch + hotkey v2 DP<->DP ALT'
+               0x36 = 'stock 0.08 + auto-KVM patch + hotkey v3 DP<->DP ALT'
+               0xC1 = 'stock 0.08 + "Informat10n" + auto-KVM patch + hotkey v3 DP<->DP ALT' }
 
 $src = @'
 using System;

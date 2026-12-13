@@ -15,8 +15,28 @@ Hook 1, bank 9, OSD "USB Port Select" changed (9:BF01, was LJMP 25AE->E:A18B app
 Hook 2, bank 8, SetInput (8:FE84, was LJMP 2A16->E:D634 switch input):
   LJMP 8:FF00: CEBD = EEPROM slot of the new input (or default); if it changed, QueueAdd(100 ms, cmd 0x12)
   (cmd 0x12 = firmware's own USB apply with retry, D:B809). Then continue with the original switch.
+Hook 3 (hotkey, optional, see HOTKEY_* below), bank 9, OSD main loop 9:7F75:
+  9:7F75 (was LCALL 265C -> 0:FDE6 get mode, first instruction of the loop) -> LJMP 9:FF30
+  Key code 7 (function key nearest the joystick, D221; the key scanner resets it to 0Ah every loop),
+  no PBP (CEC3 = 0), OSD closed (D21E:D21F = 0), mode 2 (display setting / searching for a signal)
+  or 3 (active): switch input with the call sequence the OSD input list uses on OK, mark the key as
+  used (D221 = 0Ah), then continue the loop. Otherwise the loop runs exactly as before.
+  Hooking the loop entry (not the key handler) also catches presses during the first seconds after a
+  switch, when the loop skips the OSD key handler.
 """
 import sys, hashlib
+
+# ---------------------------------------------------------------------------------------------
+# One-key KVM hotkey. With the OSD closed, the function key nearest the joystick (key code 7,
+# normally "open quick menu") switches straight between two inputs. Other keys are unchanged.
+# Input numbers: 0 = HDMI1, 1 = HDMI2, 2 = DP, 3 = DP ALT (USB-C).
+# Rule: if the current input is HOTKEY_A, go to HOTKEY_B; from any other input, go to HOTKEY_A.
+# The USB hub port still follows the per-input memory below (set it once in the OSD per input).
+# Set HOTKEY_ENABLED = False to build the image without the hotkey.
+HOTKEY_ENABLED = True
+HOTKEY_A = 2
+HOTKEY_B = 3
+# ---------------------------------------------------------------------------------------------
 
 S9 = bytes([
     0x12, 0x25, 0xAE,       # FF00 LCALL 25AE        (-> E:A18B: apply USB, as the original tail jump did)
@@ -89,6 +109,70 @@ S8 = bytes([
     0x02, 0x2A, 0x16,       # FF4F LJMP 2A16         (-> E:D634, original input switch)
 ])
 
+
+def hotkey_stub(a, b):
+    """Bank 9 code at 9:FF30, entered from 9:7F75 (start of the OSD main loop)."""
+    assert a in range(4) and b in range(4) and a != b
+    code = bytes([
+        0x90, 0xD2, 0x21,   # FF30 MOV DPTR,#D221h   (key code of this loop, 0Ah = none)
+        0xE0,               # FF33 MOVX A,@DPTR
+        0xB4, 0x07, 0x1D,   # FF34 CJNE A,#07h,FF54  (not our key: original)
+        0x90, 0xCE, 0xC3,   # FF37 MOV DPTR,#CEC3h   (PBP/PIP layout, 0 = single picture)
+        0xE0,               # FF3A MOVX A,@DPTR
+        0x70, 0x17,         # FF3B JNZ FF54
+        0x90, 0xD2, 0x1E,   # FF3D MOV DPTR,#D21Eh   (OSD state, 0:0 = no menu open)
+        0xE0,               # FF40 MOVX A,@DPTR
+        0x70, 0x11,         # FF41 JNZ FF54
+        0xA3,               # FF43 INC DPTR
+        0xE0,               # FF44 MOVX A,@DPTR
+        0x70, 0x0D,         # FF45 JNZ FF54
+        0x12, 0x26, 0x5C,   # FF47 LCALL 265C        (-> 0:FDE6: R7 = mode)
+        0xEF,               # FF4A MOV A,R7
+        0x64, 0x03,         # FF4B XRL A,#03h
+        0x60, 0x0B,         # FF4D JZ FF5A           (mode 3: active)
+        0xEF,               # FF4F MOV A,R7
+        0x64, 0x02,         # FF50 XRL A,#02h
+        0x60, 0x06,         # FF52 JZ FF5A           (mode 2: display setting / searching)
+        0x12, 0x26, 0x5C,   # FF54 LCALL 265C        (original first instruction of 9:7F75)
+        0x02, 0x7F, 0x78,   # FF57 LJMP 7F78         (continue the original loop)
+        0x12, 0xFF, 0x65,   # FF5A LCALL FF65        (switch)
+        0x90, 0xD2, 0x21,   # FF5D MOV DPTR,#D221h
+        0x74, 0x0A,         # FF60 MOV A,#0Ah
+        0xF0,               # FF62 MOVX @DPTR,A      (key used up)
+        0x80, 0xEF,         # FF63 SJMP FF54
+        0x90, 0xCE, 0x75,   # FF65 MOV DPTR,#CE75h   (current input)
+        0xE0,               # FF68 MOVX A,@DPTR
+        0xB4, a, 0x04,      # FF69 CJNE A,#A,FF70
+        0x7F, b,            # FF6C MOV R7,#B         (on A: go to B)
+        0x80, 0x02,         # FF6E SJMP FF72
+        0x7F, a,            # FF70 MOV R7,#A         (anywhere else: go to A)
+        0x90, 0xD2, 0x0D,   # FF72 MOV DPTR,#D20Dh   (D20D:D20E = selection, as the input list has it)
+        0xE4,               # FF75 CLR A
+        0xF0,               # FF76 MOVX @DPTR,A
+        0xA3,               # FF77 INC DPTR
+        0xEF,               # FF78 MOV A,R7
+        0xF0,               # FF79 MOVX @DPTR,A
+        0x12, 0x79, 0x8A,   # FF7A LCALL 798A        (C9C3 = 0; R3 = R5 = 0; R7 = 0Fh)
+        0x12, 0x25, 0x12,   # FF7D LCALL 2512        (-> 0:FC3D)
+        0x7F, 0x20,         # FF80 MOV R7,#20h
+        0x12, 0x26, 0x62,   # FF82 LCALL 2662        (-> 0:FE4B)
+        0x12, 0x23, 0xDA,   # FF85 LCALL 23DA        (-> 3:F6A4)
+        0x12, 0x25, 0xB4,   # FF88 LCALL 25B4        (-> 0:FE1F)
+        0xD2, 0x00,         # FF8B SETB 20h.0
+        0x12, 0x25, 0x8A,   # FF8D LCALL 258A        (-> 0:FD75)
+        0x12, 0x25, 0x06,   # FF90 LCALL 2506        (-> 8:FABB close OSD)
+        0x12, 0x78, 0x1D,   # FF93 LCALL 781D        (R7 = A = D20E)
+        0x90, 0xCE, 0x75,   # FF96 MOV DPTR,#CE75h
+        0xF0,               # FF99 MOVX @DPTR,A      (CE75 = new input)
+        0x12, 0x27, 0x76,   # FF9A LCALL 2776        (-> 8:FE6A SetInput(R7), auto-KVM hook included)
+        0x02, 0x78, 0xC8,   # FF9D LJMP 78C8         (D232 &= 7Fh; D220 = 12h; RET)
+    ])
+    assert len(code) == 0x70 and code[0x2B:0x2D] == bytes([0xFF, 0x65])
+    return code
+
+
+S9K = hotkey_stub(HOTKEY_A, HOTKEY_B)
+
 # (file offset, expected old bytes, new bytes)
 PATCHES = [
     (0x9FF00, b'\xFF' * len(S9), S9),
@@ -96,6 +180,11 @@ PATCHES = [
     (0x9BF01, bytes([0x02, 0x25, 0xAE]), bytes([0x02, 0xFF, 0x00])),
     (0x8FE84, bytes([0x02, 0x2A, 0x16]), bytes([0x02, 0xFF, 0x00])),
 ]
+if HOTKEY_ENABLED:
+    PATCHES += [
+        (0x9FF30, b'\xFF' * len(S9K), S9K),
+        (0x97F75, bytes([0x12, 0x26, 0x5C]), bytes([0x02, 0xFF, 0x30])),
+    ]
 TRAMPS = {0x0B6E: '90c3af020898', 0x2A16: '90d634020969', 0x25AE: '90a18b020969', 0x271C: '90db3b' }
 
 
@@ -126,7 +215,9 @@ def code_sha(b):
 def patch_text():
     lines = ['# auto-KVM patch for Acer XB273U GX firmware 0.08 (code area SHA256 8EBB186E...F28A818)',
              '# offset = byte offset in the SPI flash (= bank*0x10000 + address); old = stock bytes; new = patched bytes',
-             '# flash sectors touched (4 KiB each): 0x08F000, 0x09B000, 0x09F000']
+             '# flash sectors touched (4 KiB each): 0x08F000, 0x09B000, 0x09F000' + (', 0x097000' if HOTKEY_ENABLED else ''),
+             f'# hotkey: {"on, inputs " + str(HOTKEY_A) + " <-> " + str(HOTKEY_B) if HOTKEY_ENABLED else "off"}'
+             ' (0 HDMI1, 1 HDMI2, 2 DP, 3 DP ALT)']
     for off, old, new in PATCHES:
         lines.append(f'offset 0x{off:06X}  len {len(new):3d}')
         lines.append('  old ' + old.hex(' ').upper())
@@ -150,4 +241,8 @@ if __name__ == '__main__':
     secs = sorted({i & ~0xFFF for i in diff})
     print(f'{len(diff)} bytes changed, sectors: {[hex(s) for s in secs]}')
     open(sys.argv[2], 'wb').write(img)
-    print('OUT code area SHA256', code_sha(img))
+    out_sha = code_sha(img)
+    print('OUT code area SHA256', out_sha)
+    desc = f'hotkey {HOTKEY_A}<->{HOTKEY_B}' if HOTKEY_ENABLED else 'no hotkey'
+    print('Line for $KnownCode in tools/nvisp.ps1 (needed only if this SHA256 is not listed there yet):')
+    print(f"    '{out_sha}' = 'my build: {KNOWN_BASE[h]} + auto-KVM patch + {desc}'")

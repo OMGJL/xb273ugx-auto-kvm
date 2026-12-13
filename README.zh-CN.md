@@ -16,6 +16,15 @@
 - 如果某个输入源你从来没有设过，就用一个合理的默认值：**DP ALT（USB-C）用 C-Type，其他所有输入源都用 B-Type。**
   所以就算什么都不设，切到 USB-C 时键盘鼠标也会跟过去，切回 DP 或者 HDMI 时它们又会回到 USB-B 那台电脑。
 
+另外，这个补丁还加了一个**一键切换输入源**的功能：
+
+- 在没有打开任何屏幕菜单的时候，按一下**离摇杆最近的那个功能键**（电源键下面三个小按键里的第三个），
+  显示器就会直接从 DisplayPort 切到 USB-C（DP ALT），或者从 USB-C 切回 DisplayPort。如果当前是 HDMI，就切到 DisplayPort。
+  USB 集线器会像上面说的那样跟着输入源走，所以按一下，屏幕、键盘和鼠标就一起换到另一台电脑上了。
+- 不打补丁的话，这个键只会弹出一个小的快捷菜单，想切一次输入源得按五下。
+- 如果菜单是打开的，这个键还是原来的作用。其他按键也完全没有变化。
+- 这个键在哪两个输入源之间切换，是很容易改的，请看[修改热键在哪两个输入源之间切换](#修改热键在哪两个输入源之间切换)。
+
 装好补丁以后，你的电脑上不需要运行任何程序，所有事情都由显示器自己完成。
 
 安装补丁只需要一台装着英伟达（NVIDIA）显卡的 Windows 电脑，通过平常用的视频线来写入。
@@ -82,11 +91,12 @@
 | `tools/nvisp.ps1`                          | 主要的工具。它负责找到显示器、从显示器读取信息、以及写入固件扇区（sector）。里面内置了很多安全检查（详见文件开头的注释）。                                     |
 | `tools/nvi2c.ps1`                          | 一个只读的工具，用来把显示器闪存芯片的全部 4 MiB 内容完整备份下来。                                                                |
 | `firmware/stock_code.bin`                  | 宏碁原版固件 0.08，只包含代码区（`0x000000` 到 `0x0EFFFF`，983040 字节）。                                               |
-| `firmware/autokvm_code.bin`                | 同一个代码区，打上了自动切换补丁。写进显示器的就是它。                                                                          |
+| `firmware/autokvm_code.bin`                | 同一个代码区，打上了自动切换补丁和一键切换输入源（DP 和 DP ALT 之间）的补丁。写进显示器的就是它。                                                                          |
+| `firmware/autokvm_nohotkey_code.bin`       | 旧版补丁：只有自动切换 USB，没有一键切换输入源。只有当你以前装过这个旧版，或者你不想要这个热键（hotkey）的时候，才需要用到它。 |
 | `firmware/autokvm_patch.txt`               | 纯文本格式的补丁：列出了每一个改动的字节，包括它的地址、原来的值和新的值。                                                                |
-| `firmware/SHA256SUMS.txt`                  | 上面两个 `.bin` 文件的 SHA256 校验值。                                                                          |
-| `patch/mkpatch.py`                         | 用原版固件生成 `autokvm_code.bin` 的脚本。你可以用它来确认这个文件真的只是原版固件加上补丁，没有别的改动。                                      |
-| `patch/emu8051.py`、`patch/test_autokvm.py` | 一个小型的 8051 模拟器（emulator），和一个测试脚本。测试脚本会在模拟器里运行打过补丁的固件代码，检查它的行为对不对。                                    |
+| `firmware/SHA256SUMS.txt`                  | 上面三个 `.bin` 文件的 SHA256 校验值。                                                                          |
+| `patch/mkpatch.py`                         | 用原版固件生成 `autokvm_code.bin` 的脚本。你可以用它来确认这个文件真的只是原版固件加上补丁，没有别的改动。热键在哪两个输入源之间切换，就写在这个文件的开头。                                      |
+| `patch/emu8051.py`、`patch/test_autokvm.py`、`patch/test_hotkey.py` | 一个小型的 8051 模拟器（emulator），和两个测试脚本。测试脚本会在模拟器里运行打过补丁的固件代码，并且和原版固件对比，检查它的行为对不对。                                    |
 | `re/`                                      | 逆向工程（reverse engineering）用的工具，比如反汇编器（disassembler）和交叉引用查找工具，以及我的中文笔记（`re/NOTES.zh-CN.md`）。安装补丁用不到它们。 |
 
 **为什么仓库里没有完整的 4 MiB 固件镜像：** 闪存芯片的最后一部分存着每台显示器各自独有的数据：
@@ -186,7 +196,7 @@ python .\patch\mkpatch.py .\tools\xb273ugx_flash_pass1.bin .\tools\my_autokvm_fu
 ```
 
 它必须输出 `BASE code area: stock firmware 0.08 (2021-08-06)`，以及
-`OUT code area SHA256 9A4A89ED76016F6E7A78798BE9B8C455CF78C89F8841CCCCF5F4DE4FF024CC91`。
+`OUT code area SHA256 CD89A034A4E5076E17B4237E63194444F55B98C17B2DC0239F3FE23DC7C6F37E`。
 如果它输出的是 `is not the known stock firmware`，**就停下来。这说明你的显示器用的是别的固件，绝对不能把这个补丁写进去。**
 （生成出来的 `my_autokvm_full.bin` 后面用不到，而且里面有你的 HDCP 密钥，请把它删掉。）
 
@@ -208,10 +218,12 @@ Code area HW CRC-8 = 0x7E  ->  stock firmware 0.08 (2021-08-06)
 ```
 
 JEDEC 那一行必须是 `C22016`，最后一行必须写着 `stock firmware 0.08`。如果最后一行写的是 `UNKNOWN`，就停下来。
+如果最后一行写的是 `stock 0.08 + auto-KVM patch`（CRC 是 `0x95`；原版是 `0x7E`），说明你以前已经装过不带热键的旧版。
+那就不要做第 6 步，改为按照[从不带热键的旧版升级](#从不带热键的旧版升级)那一节来做。
 做完以后，拔掉电源线，等 5 秒钟，再插回去。
 
 这个检查用的是一个 8 位的校验值（CRC-8），所以没有第 4 步里用完整备份做的检查那么可靠。
-不过下面的刷写步骤在擦除任何东西之前，还会再逐字节检查一遍：它要改的那三个扇区里，必须是一字不差的原版数据。
+不过下面的刷写步骤在擦除任何东西之前，还会再逐字节检查一遍：它要改的那四个扇区里，必须是一字不差的原版数据。
 
 ### 第 5 步：可选，运行模拟器测试（安全，不会碰显示器）
 
@@ -220,13 +232,23 @@ python .\patch\test_autokvm.py .\firmware\stock_code.bin .\firmware\autokvm_code
 ```
 
 这个测试会在一个小型的 8051 模拟器里运行打过补丁的代码，模拟一整套典型的使用过程，包括切换输入源和修改 USB 设置。
-最后一行必须是 `ALL PASS`。你还可以确认 `autokvm_code.bin` 确实就是原版固件加上补丁：
+最后一行必须是 `ALL PASS`。然后再测试热键：
+
+```powershell
+python .\patch\test_hotkey.py .\firmware\stock_code.bin .\firmware\autokvm_code.bin
+```
+
+这个测试会在原版固件和打过补丁的固件上，把每一个按键在每一种情况下都按一遍（菜单开着或者关着、每一个输入源、显示器的每一种状态）。
+对于热键，它会检查补丁做的事情，和你在原版菜单里手动选好输入源再按 OK 时做的事情是不是完全一样；
+对于其他所有情况，它会检查行为是不是和原版一模一样。最后一行必须是 `ALL PASS`。
+
+你还可以确认 `autokvm_code.bin` 确实就是原版固件加上补丁：
 
 ```powershell
 python .\patch\mkpatch.py .\firmware\stock_code.bin .\tools\check.bin
 ```
 
-它必须输出 `OUT code area SHA256 9A4A89ED...CC91`，这和 `firmware\SHA256SUMS.txt` 里
+它必须输出 `OUT code area SHA256 CD89A034...F37E`，这和 `firmware\SHA256SUMS.txt` 里
 `firmware\autokvm_code.bin` 的校验值是同一个。检查完以后可以把 `check.bin` 删掉。
 
 ### 第 6 步：把补丁写进显示器
@@ -240,17 +262,18 @@ python .\patch\mkpatch.py .\firmware\stock_code.bin .\tools\check.bin
 运行下面这条命令（它是一整行）：
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mask 0x200 -Backup .\firmware\stock_code.bin -Image .\firmware\autokvm_code.bin -Sector 0x9F000,0x8F000,0x9B000 -IUnderstand
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mask 0x200 -Backup .\firmware\stock_code.bin -Image .\firmware\autokvm_code.bin -Sector 0x9F000,0x8F000,0x97000,0x9B000 -IUnderstand
 ```
 
 这条命令会做这些事情：
 
-1. 它先通过 SHA256 检查两个文件是不是已知的镜像，并且检查打过补丁的镜像和原版相比，只在列出来的这三个扇区里有区别。
+1. 它先通过 SHA256 检查两个文件是不是已知的镜像，并且检查打过补丁的镜像和原版相比，只在列出来的这四个扇区里有区别。
 2. 它让主控芯片进入编程模式（画面会定住），然后读取闪存芯片的 ID（必须是 `C22016`）和状态寄存器（status register）。
-3. 它从显示器里读出这三个扇区，检查每一个扇区是不是和原版逐字节完全一致。只要有一个不一致，它就会在擦除之前停下来。
+3. 它从显示器里读出这四个扇区，检查每一个扇区是不是和原版逐字节完全一致。只要有一个不一致，它就会在擦除之前停下来。
 4. 这颗闪存芯片出厂时打开了写保护（状态寄存器的值是 `0xFC`）。脚本会把写保护关掉（改成 `0xC0`），并且检查有没有改成功。
-5. 它按照给定的顺序，一个扇区一个扇区地擦除再重写。顺序是有讲究的：先写放新代码的两个扇区，
-   最后才写那个会跳进新代码的挂钩（hook）所在的扇区。每写完一个扇区，它都会把整个扇区读回来，逐字节比对，
+5. 它按照给定的顺序，一个扇区一个扇区地擦除再重写。顺序是有讲究的：先写放新代码的扇区（先 `0x9F000`，
+   再 `0x8F000`，后者里面既有新代码，也有切换输入源的挂钩），最后才写那两个会跳进新代码的挂钩（hook）所在的扇区
+   （`0x97000` 和 `0x9B000`）。每写完一个扇区，它都会把整个扇区读回来，逐字节比对，
    还会让主控芯片用硬件再算一遍这个扇区的循环冗余校验（CRC）。
 6. 全部都对上以后，它会把写保护重新打开（改回 `0xFC`）。
 
@@ -258,22 +281,26 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mas
 
 ```
 -Backup: stock firmware 0.08 (2021-08-06)
--Image: stock 0.08 + auto-KVM patch
+-Image: stock 0.08 + auto-KVM patch + hotkey v3 DP<->DP ALT
 ISP mode entered.
 JEDEC  : C22016
 Status : 0xFC  (SRWD=1 QE=1 BP3..0=15 WEL=0 WIP=0)
 Config : 0x00
 Sector 0x09F000: equals backup=True equals target=False
 Sector 0x08F000: equals backup=True equals target=False
+Sector 0x097000: equals backup=True equals target=False
 Sector 0x09B000: equals backup=True equals target=False
 Clearing block-protect bits (status 0xFC -> 0xC0)...
 Status now 0xC0
 --- Sector 0x09F000: erasing...
 After erase: 0 non-FF bytes
-Verify: 0 mismatching bytes; HW CRC 0xA9, expected 0xA9
+Verify: 0 mismatching bytes; HW CRC 0xA0, expected 0xA0
 --- Sector 0x08F000: erasing...
 After erase: 0 non-FF bytes
 Verify: 0 mismatching bytes; HW CRC 0x62, expected 0x62
+--- Sector 0x097000: erasing...
+After erase: 0 non-FF bytes
+Verify: 0 mismatching bytes; HW CRC 0x54, expected 0x54
 --- Sector 0x09B000: erasing...
 After erase: 0 non-FF bytes
 Verify: 0 mismatching bytes; HW CRC 0xFC, expected 0xFC
@@ -295,17 +322,118 @@ ALL SECTORS WRITTEN AND VERIFIED. Power-cycle the monitor.
 4. 测试记忆功能：停在 DisplayPort 的时候，在菜单里把“USB Port Select”改成 C-Type。切到别的输入源，再切回 DisplayPort，
    它应该还是 C-Type。然后拔掉电源，再插回去，切到别的输入源再切回来，它应该还记得。
    （测试完以后，再把它改成你真正想要的设置。）
+5. 测试热键：关掉所有菜单，按一下离摇杆最近的那个功能键。输入源应该从 DisplayPort 切到 USB-C（或者反过来），
+   USB 集线器也应该跟着切过去。菜单打开的时候按同一个键，它应该还是原来的作用。
+
+热键有几件事做不到。这是因为固件只允许补丁在特定的地方插进去，并不是程序出错：
+
+- 刚切换完输入源的头几秒钟里，屏幕右上角会显示新输入源的名字（比如 `DP Alt`）。这段时间固件会忽略所有按键，包括这个热键。
+  等那个名字消失、显示器开始搜索信号以后，热键就又能用了。就算屏幕是黑的，或者显示着“No Signal”，也能用。
+- 如果显示器已经进入了省电模式（屏幕熄灭了），按第一下只会把它唤醒，这和原来一样。唤醒以后再按一下才会切换。
+- 在画中画或者分屏（PIP/PBP）模式下，热键是关掉的，这个键还是原来的作用。
+
+---
+
+## 从不带热键的旧版升级
+
+如果你在热键功能出来之前就装过这个补丁（第 4 步的 `info` 显示 `stock 0.08 + auto-KVM patch`，CRC 是 `0x95`），
+那只需要改两个扇区。先做第 1 步和第 2 步，然后运行下面这条命令（它是一整行）：
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mask 0x200 -Backup .\firmware\autokvm_nohotkey_code.bin -Image .\firmware\autokvm_code.bin -Sector 0x9F000,0x97000 -IUnderstand
+```
+
+最后必须显示 `ALL SECTORS WRITTEN AND VERIFIED`，其中 `0x09F000` 的硬件 CRC 是 `0xA0`，`0x097000` 的硬件 CRC 是 `0x54`。
+然后拔掉电源，等 5 秒钟，再插回去，再按第 7 步检查一遍。
+
+---
+
+## 修改热键在哪两个输入源之间切换
+
+这两个输入源就是 `patch/mkpatch.py` 开头的两个数字：
+
+```python
+HOTKEY_ENABLED = True
+HOTKEY_A = 2
+HOTKEY_B = 3
+```
+
+输入源的编号是：
+
+| 编号 | 输入源 |
+|---|---|
+| `0` | HDMI 1 |
+| `1` | HDMI 2 |
+| `2` | DisplayPort（DP） |
+| `3` | USB-C（DP ALT） |
+
+规则是：**如果当前的输入源是 `HOTKEY_A`，按键就切到 `HOTKEY_B`；如果当前是别的任何一个输入源，按键就切到 `HOTKEY_A`。**
+`HOTKEY_A` 和 `HOTKEY_B` 不能是同一个数字。
+
+热键只负责选择**画面**用哪个输入源。**USB 集线器**连到哪台电脑，还是按照开头说的那样，由每个输入源各自记住：
+先切到某个输入源，在屏幕菜单里改一次“USB Port Select”，以后只要切到这个输入源，集线器就会跟着过去。
+所以“画面输入源 + USB 那一边”的任何组合都能做到。举几个例子：
+
+| 你想要的效果 | `HOTKEY_A` | `HOTKEY_B` | 需要在菜单里设一次的 USB 选项 |
+|---|---|---|---|
+| DP + USB-B 和 USB-C + USB-C 之间切换（默认） | `2` | `3` | 不用设，这就是默认值 |
+| USB-C + USB-C 和 HDMI 1 + USB-B 之间切换 | `3` | `0` | 不用设，这就是默认值 |
+| DP + USB-B 和 HDMI 1 + USB-C 之间切换 | `2` | `0` | 切到 HDMI 1，把“USB Port Select”设成 C-Type |
+| HDMI 1 + USB-B 和 HDMI 2 + USB-C 之间切换 | `0` | `1` | 切到 HDMI 2，把“USB Port Select”设成 C-Type |
+| DP + USB-C 和 HDMI 1 + USB-B 之间切换 | `2` | `0` | 切到 DP，把“USB Port Select”设成 C-Type |
+| 完全不要热键 | 把 `HOTKEY_ENABLED` 设成 `False` | | |
+
+自己编译并安装一个新版本的步骤如下（这里用 `HOTKEY_A = 3`、`HOTKEY_B = 0` 举例，你要换成你自己的数字）：
+
+1. 在 `patch/mkpatch.py` 里改好这两个数字，然后保存。
+2. 生成新的代码区：
+
+   ```powershell
+   python .\patch\mkpatch.py .\firmware\stock_code.bin .\firmware\my_code.bin
+   ```
+
+   它会输出一行 `OUT code area SHA256 ...`，在这一行下面，还会输出一行以 `'` 开头、包含这个 SHA256 的文字。
+3. 测试一下。命令最后要带上同样的两个数字。两条命令的最后一行都必须是 `ALL PASS`：
+
+   ```powershell
+   python .\patch\test_hotkey.py .\firmware\stock_code.bin .\firmware\my_code.bin 3 0
+   python .\patch\test_autokvm.py .\firmware\stock_code.bin .\firmware\my_code.bin
+   ```
+
+4. 告诉刷写工具这个新文件是可以写的。用文本编辑器打开 `tools/nvisp.ps1`，找到以 `$KnownCode = @{` 开头的那一段，
+   把第 2 步里 `mkpatch.py` 输出的那一行，作为新的一行粘贴到这一段里面（放在结尾的 `}` 前面），然后保存。
+   如果不做这一步，`nvisp.ps1` 会拒绝这个文件，这是故意这样设计的。
+5. 刷写。`-Backup` 必须是显示器里现在装着的那个文件：
+
+   - 如果显示器里现在是这个仓库的默认补丁（`firmware\autokvm_code.bin`），那只有存这两个数字的那个扇区会变：
+
+     ```powershell
+     pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mask 0x200 -Backup .\firmware\autokvm_code.bin -Image .\firmware\my_code.bin -Sector 0x9F000 -IUnderstand
+     ```
+
+   - 如果显示器里还是原版固件，就按第 6 步来做，只是把 `autokvm_code.bin` 换成 `-Image .\firmware\my_code.bin`
+     （还是同样的四个扇区，同样的顺序）。
+   - 如果你把 `HOTKEY_ENABLED` 设成了 `False`，就用 `-Sector 0x97000,0x9F000`（先改挂钩，再改它要跳进去的代码）。
+
+   如果 `nvisp.ps1` 显示某个扇区 `equals backup=False equals target=False`，说明 `-Backup` 填的文件和显示器里装的不一样。
+   这时候还什么都没有写进去，请找到正确的 `-Backup` 文件，再运行一次。
+6. 拔掉电源，等 5 秒钟，再插回去，然后试一下这个键。
+
+请留好 `my_code.bin`（还有你加进 `nvisp.ps1` 的那一行），下次再改的时候，它就是 `-Backup` 要用的文件。
 
 ---
 
 ## 怎么把补丁去掉
 
-下面这条命令会把原版的字节写回同样的三个扇区。注意，和第 6 步相比，`-Backup` 和 `-Image` 两个文件对调了，
+下面这条命令会把原版的字节写回同样的四个扇区。注意，和第 6 步相比，`-Backup` 和 `-Image` 两个文件对调了，
 扇区的顺序也反过来了，这样就会先去掉挂钩，再去掉挂钩要跳进去的那段代码：
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mask 0x200 -Backup .\firmware\autokvm_code.bin -Image .\firmware\stock_code.bin -Sector 0x9B000,0x8F000,0x9F000 -IUnderstand
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tools\nvisp.ps1 flashsector -Mask 0x200 -Backup .\firmware\autokvm_code.bin -Image .\firmware\stock_code.bin -Sector 0x9B000,0x97000,0x8F000,0x9F000 -IUnderstand
 ```
+
+如果你装的是自己编译的版本，就把 `-Backup` 换成你自己的文件。如果只想去掉热键、保留自动切换 USB 的功能，
+就改用 `-Image .\firmware\autokvm_nohotkey_code.bin -Sector 0x97000,0x9F000`。
 
 做完以后，拔掉电源再插回去。补丁在存设置用的 EEPROM 里给每个输入源存了一个字节（地址 `0x1F0` 到 `0x1F3`），
 这四个字节会留在那里。不过原版固件从来不读它们，所以不会有任何影响。
@@ -373,13 +501,20 @@ USB Port Select 存在 `CEBD` 里（0 = B-Type，1 = C-Type）。用户设置存
 这 16 个字节的一页从来没有被用过。所以补丁在 `0x1F0 + 输入源编号` 的位置给每个输入源存一个字节，
 存的值是 `0xA0 | USB 选择`。如果读出来是别的值，就表示“从来没有设过”。
 
-补丁一共有两个小挂钩，新代码都放在存储体末尾原本空着（全是 `FF`）的地方：
+补丁一共有三个小挂钩，新代码都放在存储体末尾原本空着（全是 `FF`）的地方：
 
 - **USB 菜单的挂钩**（`9:BF01` 跳到新代码 `9:FF00`）：你在菜单里修改 USB Port Select 的时候，
   固件先和原来一模一样地切换集线器（`E:A18B`），然后新代码再把这个值存进 EEPROM，记在当前输入源名下。
 - **切换输入源的挂钩**（`8:FE84` 跳到新代码 `8:FF00`）：在固件的 SetInput 函数里，就在真正切换输入源之前，
   新代码会读出新输入源记下的值（没有记过就用默认值），把它放进 `CEBD`。只有当这个值和原来不一样的时候，
   新代码才会让固件自己的调度器去执行固件自带的“应用 USB 设置”命令（命令号 `0x12`，100 毫秒以后执行，失败了固件会自己重试）。
+- **热键的挂钩**（`9:7F75` 是屏幕菜单主循环的第一条指令，它跳到新代码 `9:FF30`）：按键扫描程序每一圈都会往 `D221`
+  里写一个值：刚按下的键写它的按键码，没有新按键就写 `0x0A`。离摇杆最近的那个功能键的按键码是 `7`。
+  如果刚好按了这个键、没有打开任何菜单（`D21E:D21F` 是 0）、没有开分屏（`CEC3` 是 0），
+  而且显示器的模式（mode）是 2（正在设置画面或者搜索信号）或者 3（正常运行），新代码就会执行和原版输入源菜单里按 OK
+  时完全一样的调用（`9:C9A0` 到 `9:C9C6`：关掉菜单，把输入源写进 `CE75`，调用 SetInput，而 SetInput 又会触发上面那个 USB 挂钩）。
+  然后它把这次按键标记成已经用掉（`D221 = 0x0A`），再让主循环照常往下跑。其他任何情况下，主循环都和原来一模一样。
+  “A 切到 B，其他都切到 A”这条规则，就是 `9:FF69` 到 `9:FF71` 的两条 `CJNE`/`MOV` 指令。
 
 所有改动过的字节都列在 `firmware/autokvm_patch.txt` 里。完整的分析过程，包括排除了哪些方案以及为什么排除，
 都写在 `re/NOTES.zh-CN.md` 里。

@@ -99,6 +99,10 @@ class Cpu:
         elif op == 0x44: self.a |= n1; self.pc += 2
         elif op == 0x64: self.a ^= n1; self.pc += 2
         elif op == 0x94: s = self.a - n1 - self.c; self.c = s < 0; self.a = s & 0xFF; self.pc += 2
+        elif op in (0xD2, 0xC2) and n1 < 0x80:            # SETB/CLR bit in IRAM 20h-2Fh
+            byte, bit = 0x20 + (n1 >> 3), n1 & 7
+            v = self.iram[byte] | (1 << bit) if op == 0xD2 else self.iram[byte] & ~(1 << bit)
+            self.iram[byte] = v & 0xFF; self.pc += 2
         elif op == 0xC3: self.c = 0; self.pc += 1
         elif op == 0xD3: self.c = 1; self.pc += 1
         elif op == 0xE4: self.a = 0; self.pc += 1
